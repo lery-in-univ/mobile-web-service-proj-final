@@ -7,19 +7,17 @@ from datetime import datetime
 
 class ChangeDetection:
   result_prev = []
-  HOST = 'http://127.0.0.1:8000'
-  username = 'admin'
-  password = '1234'
   token = ''
   title = ''
   text = ''
 
   def __init__(self, names):
+    self.HOST = os.environ['BLOG_HOST']
     self.result_prev = [0 for i in range(len(names))]
 
     res = requests.post(self.HOST + '/api-token-auth/', {
-      'username': self.username,
-      'password': self.password
+      'username': os.environ['BLOG_USERNAME'],
+      'password': os.environ['BLOG_PASSWORD']
     })
     res.raise_for_status()
     self.token = res.json()['token']
