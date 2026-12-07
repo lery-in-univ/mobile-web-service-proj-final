@@ -62,3 +62,12 @@ h1, h2, h3, h4 {
     object-fit: cover;
     width: 100%; /* 이미지가 너무 커서 잘림 */
 }
+
+.status-badge {
+    font-size: 12pt;
+}
+
+.status-pending { background-color: #d9534f; }
+.status-confirmed { background-color: #f0ad4e; }
+.status-recovered { background-color: #5cb85c; }
+.status-false_positive { background-color: #777777; }

@@ -21,11 +21,19 @@ class InterestSettings(models.Model):
     label = models.CharField(max_length=100, unique=True)
 
 class UnattendedItem(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', '미확인'
+        CONFIRMED = 'CONFIRMED', '확인'
+        RECOVERED = 'RECOVERED', '회수 완료'
+        FALSE_POSITIVE = 'FALSE_POSITIVE', '오탐'
+
     post = models.OneToOneField(Post, on_delete=models.CASCADE, related_name='unattended_item')
     item_label = models.CharField(max_length=100)
     location = models.CharField(max_length=100)
     first_seen_at = models.DateTimeField()
     unattended_seconds = models.PositiveIntegerField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    status_updated_at = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
-        return f'{self.location} {self.item_label}'
+        return f'{self.location} {self.item_label} ({self.get_status_display()})'

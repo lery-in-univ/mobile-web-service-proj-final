@@ -12,6 +12,9 @@
         <span class="glyphicon glyphicon-pencil"></span>
     </a>
     {% endif %}
+    {% if post.unattended_item %}
+    <span class="label status-badge status-{{ post.unattended_item.status|lower }}">{{ post.unattended_item.get_status_display }}</span>
+    {% endif %}
     <h1>{{ post.title }}</h1>
     <p>{{ post.text|linebreaksbr }}</p>
 </div>

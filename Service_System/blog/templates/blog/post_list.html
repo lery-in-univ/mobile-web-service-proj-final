@@ -6,6 +6,9 @@
         <div class="date">
             {{ post.published_date }}
         </div>
+        {% if post.unattended_item %}
+        <span class="label status-badge status-{{ post.unattended_item.status|lower }}">{{ post.unattended_item.get_status_display }}</span>
+        {% endif %}
         <h1><a href="{% url 'post_detail' pk=post.pk %}">{{ post.title }}</a></h1>
         <img src="{{ post.image.url }}" class="rounded intruder-image-list" alt="{{post.title}}">
     </div>

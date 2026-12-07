@@ -25,9 +25,9 @@ class UnattendedItemSerializer(serializers.ModelSerializer):
         model = UnattendedItem
         fields = (
             'id', 'post', 'item_label', 'location', 'first_seen_at', 'unattended_seconds',
-            'image', 'image_url',
+            'status', 'status_updated_at', 'image', 'image_url',
         )
-        read_only_fields = ('post',)
+        read_only_fields = ('post', 'status', 'status_updated_at')
 
     def create(self, validated_data):
         author = validated_data.pop('author')
@@ -49,3 +49,7 @@ class UnattendedItemSerializer(serializers.ModelSerializer):
                 published_date=timezone.now(),
             )
             return UnattendedItem.objects.create(post=post, **validated_data)
+
+
+class UnattendedItemStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=UnattendedItem.Status.choices)

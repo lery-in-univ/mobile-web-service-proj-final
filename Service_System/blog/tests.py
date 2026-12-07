@@ -136,11 +136,15 @@ class UnattendedItemAPITests(APITestCase):
         payload.update(overrides)
         return self.client.post(self.list_url, payload, format='multipart')
 
+    def status_url(self, item_id):
+        return reverse('unattendeditem-update-status', args=[item_id])
+
     def test_create_makes_item_and_published_post(self):
         response = self.create_item()
 
         item = UnattendedItem.objects.get()
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(item.status, UnattendedItem.Status.PENDING)
         self.assertEqual(item.post.author, self.user)
         self.assertEqual(item.post.title, '[5589 열람실] cell phone 방치')
         self.assertIn('방치 시간: 1분 35초', item.post.text)
@@ -177,6 +181,20 @@ class UnattendedItemAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([item['id'] for item in response.data['results']], [second, first])
 
+    def test_list_filters_by_status(self):
+        pending = self.create_item().data['id']
+        recovered = self.create_item().data['id']
+        self.client.patch(self.status_url(recovered), {'status': 'RECOVERED'}, format='json')
+
+        response = self.client.get(self.list_url, {'status': 'PENDING'})
+
+        self.assertEqual([item['id'] for item in response.data['results']], [pending])
+
+    def test_list_rejects_unknown_status_filter(self):
+        response = self.client.get(self.list_url, {'status': 'DONE'})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_retrieve_item(self):
         item_id = self.create_item().data['id']
 
@@ -185,6 +203,43 @@ class UnattendedItemAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['location'], '5589 열람실')
 
+    def test_update_status_records_time(self):
+        item_id = self.create_item().data['id']
+
+        response = self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+
+        item = UnattendedItem.objects.get(pk=item_id)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'RECOVERED')
+        self.assertEqual(item.status, UnattendedItem.Status.RECOVERED)
+        self.assertIsNotNone(item.status_updated_at)
+
+    def test_update_status_can_go_back_to_pending(self):
+        item_id = self.create_item().data['id']
+        self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+
+        response = self.client.patch(self.status_url(item_id), {'status': 'PENDING'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
+
+    def test_update_status_rejects_unknown_value(self):
+        item_id = self.create_item().data['id']
+
+        response = self.client.patch(self.status_url(item_id), {'status': 'DONE'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
+
+    def test_update_status_without_token_is_rejected(self):
+        item_id = self.create_item().data['id']
+        self.client.credentials()
+
+        response = self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
+
     def test_item_cannot_be_edited_or_deleted_directly(self):
         item_id = self.create_item().data['id']
         detail_url = reverse('unattendeditem-detail', args=[item_id])
@@ -192,3 +247,11 @@ class UnattendedItemAPITests(APITestCase):
         self.assertEqual(self.client.patch(detail_url, {'location': 'x'}, format='json').status_code,
                          status.HTTP_405_METHOD_NOT_ALLOWED)
         self.assertEqual(self.client.delete(detail_url).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_blog_shows_status_badge_only_on_event_posts(self):
+        self.create_item()
+        Post.objects.create(author=self.user, title='일반 글', text='본문', published_date=timezone.now())
+
+        response = self.client.get(reverse('post_list'))
+
+        self.assertContains(response, '미확인', count=1)

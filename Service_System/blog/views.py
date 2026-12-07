@@ -4,15 +4,16 @@ from .models import Post, InterestSettings, UnattendedItem
 from .forms import PostForm
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import IsAuthenticatedOrReadOnly, IsAuthenticated
-from .serializers import PostSerializer, UnattendedItemSerializer
+from .serializers import PostSerializer, UnattendedItemSerializer, UnattendedItemStatusSerializer
 
 def post_list(request):
     posts = Post.objects.filter(
         published_date__lte=timezone.now()
-    ).order_by('published_date')
+    ).select_related('unattended_item').order_by('published_date')
     return render(request, 'blog/post_list.html', {'posts': posts})
 
 def post_detail(request, pk):
@@ -73,13 +74,36 @@ class UnattendedItemViewSet(mixins.CreateModelMixin,
                             mixins.ListModelMixin,
                             mixins.RetrieveModelMixin,
                             viewsets.GenericViewSet):
-    queryset = UnattendedItem.objects.select_related('post').order_by('-id')
+    queryset = UnattendedItem.objects.select_related('post')
     serializer_class = UnattendedItemSerializer
     authentication_classes = (TokenAuthentication,)
     permission_classes = (IsAuthenticatedOrReadOnly,)
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        status = self.request.query_params.get('status')
+        if status is not None:
+            if status not in UnattendedItem.Status.values:
+                raise ValidationError({'status': f'다음 중 하나여야 합니다: {", ".join(UnattendedItem.Status.values)}'})
+            queryset = queryset.filter(status=status)
+
+        return queryset.order_by('-id')
+
     def perform_create(self, serializer):
         serializer.save(author=self.request.user)
+
+    @action(detail=True, methods=['patch'], url_path='status', permission_classes=[IsAuthenticated])
+    def update_status(self, request, pk=None):
+        item = self.get_object()
+        serializer = UnattendedItemStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        item.status = serializer.validated_data['status']
+        item.status_updated_at = timezone.now()
+        item.save(update_fields=['status', 'status_updated_at'])
+
+        return Response(self.get_serializer(item).data)
 
 
 class InterestSettingsViewSet(viewsets.ViewSet):
