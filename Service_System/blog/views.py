@@ -88,6 +88,13 @@ class UnattendedItemViewSet(mixins.CreateModelMixin,
                 raise ValidationError({'status': f'다음 중 하나여야 합니다: {", ".join(UnattendedItem.Status.values)}'})
             queryset = queryset.filter(status=status)
 
+        # 새 이벤트 조회는 오래된 것부터 돌려줘야 페이지 크기를 넘어도 다음 조회에서 이어 받을 수 있다
+        since_id = self.request.query_params.get('since_id')
+        if since_id is not None:
+            if not since_id.isdigit():
+                raise ValidationError({'since_id': '0 이상의 정수여야 합니다.'})
+            return queryset.filter(id__gt=int(since_id)).order_by('id')
+
         return queryset.order_by('-id')
 
     def perform_create(self, serializer):

@@ -195,6 +195,28 @@ class UnattendedItemAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_since_id_returns_only_newer_items_oldest_first(self):
+        first = self.create_item().data['id']
+        second = self.create_item().data['id']
+        third = self.create_item().data['id']
+
+        response = self.client.get(self.list_url, {'since_id': first})
+
+        self.assertEqual([item['id'] for item in response.data['results']], [second, third])
+
+    def test_since_id_with_no_newer_items_is_empty(self):
+        last = self.create_item().data['id']
+
+        response = self.client.get(self.list_url, {'since_id': last})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['results'], [])
+
+    def test_since_id_must_be_non_negative_integer(self):
+        response = self.client.get(self.list_url, {'since_id': 'abc'})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_retrieve_item(self):
         item_id = self.create_item().data['id']
 
