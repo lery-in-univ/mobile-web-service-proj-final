@@ -91,7 +91,7 @@ flowchart LR
 | GET | `/api_root/InterestSettings/` | Edge | 감시 대상 물품 목록 | 기존 |
 | PUT | `/api_root/InterestSettings/save/` | Client | 감시 대상 물품 목록 저장 | 기존 |
 | POST | `/api_root/UnattendedItem/` | Edge | 방치 이벤트 게시(multipart). 서버가 이벤트와 Post를 함께 만든다 | 1-4, 2-3 |
-| GET | `/api_root/UnattendedItem/` | Client | 목록. 이미지 URL 포함. `?status=`, `?since_id=` 지원, 최신순 | 2-4, F3 |
+| GET | `/api_root/UnattendedItem/` | Client | 목록. 이미지 URL(`image_url`) 포함. `?status=`, `?since_id=` 지원, 최신순(`since_id`가 있으면 오래된 순). 잘못된 필터 값은 400 | 2-4, F3 |
 | GET | `/api_root/UnattendedItem/{id}/` | Client | 상세 | 2-4 |
 | PATCH | `/api_root/UnattendedItem/{id}/status/` | Client | 처리 상태 변경. body `{"status": "RECOVERED"}` | F2 |
 | GET, POST | `/api_root/Post/` | Client 등 | 일반 블로그 글 조회와 작성 | 기존, 변경 없음 |
