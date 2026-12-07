@@ -5,6 +5,7 @@ from . import views
 router = routers.DefaultRouter()
 router.register('Post', views.IntruderImage)
 router.register('InterestSettings', views.InterestSettingsViewSet)
+router.register('UnattendedItem', views.UnattendedItemViewSet)
 
 urlpatterns = [
     path('', views.post_list, name='post_list'),

@@ -1,13 +1,13 @@
 from django.shortcuts import render, get_object_or_404, redirect
 from django.utils import timezone
-from .models import Post, InterestSettings
+from .models import Post, InterestSettings, UnattendedItem
 from .forms import PostForm
-from rest_framework import viewsets
+from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import IsAuthenticatedOrReadOnly, IsAuthenticated
-from .serializers import PostSerializer
+from .serializers import PostSerializer, UnattendedItemSerializer
 
 def post_list(request):
     posts = Post.objects.filter(
@@ -67,6 +67,19 @@ class IntruderImage(viewsets.ModelViewSet):
         post = self.get_object()
         post.liked_by.remove(request.user)
         return Response({'liked': False})
+
+
+class UnattendedItemViewSet(mixins.CreateModelMixin,
+                            mixins.ListModelMixin,
+                            mixins.RetrieveModelMixin,
+                            viewsets.GenericViewSet):
+    queryset = UnattendedItem.objects.select_related('post').order_by('-id')
+    serializer_class = UnattendedItemSerializer
+    authentication_classes = (TokenAuthentication,)
+    permission_classes = (IsAuthenticatedOrReadOnly,)
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.request.user)
 
 
 class InterestSettingsViewSet(viewsets.ViewSet):

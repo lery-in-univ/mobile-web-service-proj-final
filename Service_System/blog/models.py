@@ -19,3 +19,13 @@ class Post(models.Model):
 
 class InterestSettings(models.Model):
     label = models.CharField(max_length=100, unique=True)
+
+class UnattendedItem(models.Model):
+    post = models.OneToOneField(Post, on_delete=models.CASCADE, related_name='unattended_item')
+    item_label = models.CharField(max_length=100)
+    location = models.CharField(max_length=100)
+    first_seen_at = models.DateTimeField()
+    unattended_seconds = models.PositiveIntegerField()
+
+    def __str__(self):
+        return f'{self.location} {self.item_label}'

@@ -1,12 +1,18 @@
+import io
+import shutil
+import tempfile
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
+from PIL import Image
 
-from .models import Post
+from .models import Post, UnattendedItem
 
 
 class PostModelTests(TestCase):
@@ -95,3 +101,94 @@ class PostAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertIsNone(deleted_post)
+
+
+def make_image():
+    buffer = io.BytesIO()
+    Image.new('RGB', (10, 10)).save(buffer, format='PNG')
+    return SimpleUploadedFile('frame.png', buffer.getvalue(), content_type='image/png')
+
+
+MEDIA_ROOT = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
+class UnattendedItemAPITests(APITestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username='edge', password='edge-password')
+        self.token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.list_url = reverse('unattendeditem-list')
+
+    def create_item(self, **overrides):
+        payload = {
+            'image': make_image(),
+            'item_label': 'cell phone',
+            'location': '5589 열람실',
+            'first_seen_at': '2026-12-07T10:00:00+09:00',
+            'unattended_seconds': 95,
+        }
+        payload.update(overrides)
+        return self.client.post(self.list_url, payload, format='multipart')
+
+    def test_create_makes_item_and_published_post(self):
+        response = self.create_item()
+
+        item = UnattendedItem.objects.get()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(item.post.author, self.user)
+        self.assertEqual(item.post.title, '[5589 열람실] cell phone 방치')
+        self.assertIn('방치 시간: 1분 35초', item.post.text)
+        self.assertIsNotNone(item.post.published_date)
+        self.assertTrue(response.data['image_url'].endswith('.png'))
+        self.assertNotIn('image', response.data)
+
+    def test_create_without_token_is_rejected(self):
+        self.client.credentials()
+        response = self.create_item()
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_create_without_image_creates_nothing(self):
+        response = self.client.post(self.list_url, {
+            'item_label': 'cell phone',
+            'location': '5589 열람실',
+            'first_seen_at': '2026-12-07T10:00:00+09:00',
+            'unattended_seconds': 95,
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Post.objects.count(), 0)
+        self.assertEqual(UnattendedItem.objects.count(), 0)
+
+    def test_list_is_newest_first_and_readable_without_token(self):
+        first = self.create_item().data['id']
+        second = self.create_item(item_label='backpack').data['id']
+        self.client.credentials()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data['results']], [second, first])
+
+    def test_retrieve_item(self):
+        item_id = self.create_item().data['id']
+
+        response = self.client.get(reverse('unattendeditem-detail', args=[item_id]))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['location'], '5589 열람실')
+
+    def test_item_cannot_be_edited_or_deleted_directly(self):
+        item_id = self.create_item().data['id']
+        detail_url = reverse('unattendeditem-detail', args=[item_id])
+
+        self.assertEqual(self.client.patch(detail_url, {'location': 'x'}, format='json').status_code,
+                         status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertEqual(self.client.delete(detail_url).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
