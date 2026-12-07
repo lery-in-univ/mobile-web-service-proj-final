@@ -40,7 +40,7 @@ flowchart LR
     login -- "POST 토큰 발급 (HTTPS 443)" --> auth
     item -- "GET 목록, 상세 (HTTPS 443)" --> list
     item -- "GET since_id (HTTPS 443)" --> poller
-    statusBtn -- "PATCH 상태 (HTTPS 443)" --> status
+    statusBtn -- "POST 상태 변경 (HTTPS 443)" --> status
     blog -- "HTTPS 443" --> browser
 ```
 
@@ -55,7 +55,7 @@ flowchart LR
 3. 물품이 있는 동안 사람을 마지막으로 본 뒤의 시간을 재고, 임계값을 넘으면 그 물품에 대해 방치 이벤트를 한 번만 보낸다(F1).
 4. 서버는 한 트랜잭션 안에서 방치 이벤트(`status=PENDING`)와 블로그 글(Post)을 함께 만든다.
 5. 앱은 켜져 있는 동안 10초마다 `since_id`로 새 방치 이벤트를 조회하고, 있으면 알림을 띄운다(F3).
-6. 관리자가 상세 화면에서 상태를 바꾸면 `PATCH .../status/`로 저장한다(F2). 웹 블로그의 해당 글에도 같은 상태가 보인다.
+6. 관리자가 상세 화면에서 상태를 바꾸면 `POST .../status/`로 저장한다(F2). 웹 블로그의 해당 글에도 같은 상태가 보인다.
 
 ## 데이터 모델
 
@@ -93,7 +93,7 @@ flowchart LR
 | POST | `/api_root/UnattendedItem/` | Edge | 방치 이벤트 게시(multipart). 서버가 이벤트와 Post를 함께 만든다 | 1-4, 2-3 |
 | GET | `/api_root/UnattendedItem/` | Client | 목록. 이미지 URL(`image_url`) 포함. `?status=`, `?since_id=` 지원, 최신순(`since_id`가 있으면 오래된 순). 잘못된 필터 값은 400 | 2-4, F3 |
 | GET | `/api_root/UnattendedItem/{id}/` | Client | 상세 | 2-4 |
-| PATCH | `/api_root/UnattendedItem/{id}/status/` | Client | 처리 상태 변경. body `{"status": "RECOVERED"}` | F2 |
+| POST | `/api_root/UnattendedItem/{id}/status/` | Client | 처리 상태 변경. body `{"status": "RECOVERED"}` | F2 |
 | GET, POST | `/api_root/Post/` | Client 등 | 일반 블로그 글 조회와 작성 | 기존, 변경 없음 |
 
 방치 이벤트 게시 요청에는 `image`, `item_label`, `location`, `first_seen_at`, `unattended_seconds`가 들어간다. Post의 제목과 본문은 이 값으로 서버가 만든다.

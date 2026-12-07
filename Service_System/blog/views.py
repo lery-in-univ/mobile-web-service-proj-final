@@ -100,7 +100,7 @@ class UnattendedItemViewSet(mixins.CreateModelMixin,
     def perform_create(self, serializer):
         serializer.save(author=self.request.user)
 
-    @action(detail=True, methods=['patch'], url_path='status', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['post'], url_path='status', permission_classes=[IsAuthenticated])
     def update_status(self, request, pk=None):
         item = self.get_object()
         serializer = UnattendedItemStatusSerializer(data=request.data)

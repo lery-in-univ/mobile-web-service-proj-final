@@ -184,7 +184,7 @@ class UnattendedItemAPITests(APITestCase):
     def test_list_filters_by_status(self):
         pending = self.create_item().data['id']
         recovered = self.create_item().data['id']
-        self.client.patch(self.status_url(recovered), {'status': 'RECOVERED'}, format='json')
+        self.client.post(self.status_url(recovered), {'status': 'RECOVERED'}, format='json')
 
         response = self.client.get(self.list_url, {'status': 'PENDING'})
 
@@ -228,7 +228,7 @@ class UnattendedItemAPITests(APITestCase):
     def test_update_status_records_time(self):
         item_id = self.create_item().data['id']
 
-        response = self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+        response = self.client.post(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
 
         item = UnattendedItem.objects.get(pk=item_id)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -238,9 +238,9 @@ class UnattendedItemAPITests(APITestCase):
 
     def test_update_status_can_go_back_to_pending(self):
         item_id = self.create_item().data['id']
-        self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+        self.client.post(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
 
-        response = self.client.patch(self.status_url(item_id), {'status': 'PENDING'}, format='json')
+        response = self.client.post(self.status_url(item_id), {'status': 'PENDING'}, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
@@ -248,7 +248,7 @@ class UnattendedItemAPITests(APITestCase):
     def test_update_status_rejects_unknown_value(self):
         item_id = self.create_item().data['id']
 
-        response = self.client.patch(self.status_url(item_id), {'status': 'DONE'}, format='json')
+        response = self.client.post(self.status_url(item_id), {'status': 'DONE'}, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
@@ -257,7 +257,7 @@ class UnattendedItemAPITests(APITestCase):
         item_id = self.create_item().data['id']
         self.client.credentials()
 
-        response = self.client.patch(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
+        response = self.client.post(self.status_url(item_id), {'status': 'RECOVERED'}, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(UnattendedItem.objects.get(pk=item_id).status, UnattendedItem.Status.PENDING)
