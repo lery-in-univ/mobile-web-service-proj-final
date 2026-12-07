@@ -1,31 +1,25 @@
 package com.lery.common01;
 
+import android.content.Intent;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.ImageView;
 import android.widget.EditText;
 import androidx.appcompat.app.AlertDialog;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -37,22 +31,16 @@ import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
-    private static final int MY_PERMISSIONS_REQUEST_WRITE_EXTERNAL_STORAGE = 1;
-
     TextView textView;
-    String site_url = "http://10.0.2.2:8000";
-    JSONObject post_json;
-    String imageUrl = null;
-    String token = "53a6b4128358f3e8631661cc317f16765295699d";
+    String site_url = BuildConfig.SERVER_URL;
+    String token;
 
     RecyclerView recyclerView;
-    List<Integer> postIds = new ArrayList<>();
 
-    CloadImage taskDownload;
+    LoadItemsTask taskDownload;
     CuploadImage taskUpload;
 
     private final ActivityResultLauncher<PickVisualMediaRequest> imagePicker = registerForActivityResult(
@@ -68,10 +56,26 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        token = AppPrefs.token(this);
+        if (token == null) {
+            LoginActivity.restart(this);
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         textView = findViewById(R.id.textView);
         recyclerView = findViewById(R.id.recyclerView);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (token == null) return;
+        onClickDownload(null);
+    }
+
+    public void onClickLogout(View v) {
+        LoginActivity.restart(this);
     }
 
     public void onClickInterestSettings(View v) {
@@ -148,10 +152,9 @@ public class MainActivity extends AppCompatActivity {
             taskDownload.cancel(true);
         }
 
-        taskDownload = new CloadImage();
-
-        taskDownload.execute(site_url + "/api_root/Post/");
-        Toast.makeText(getApplicationContext(), "Download", Toast.LENGTH_LONG).show();
+        taskDownload = new LoadItemsTask();
+        taskDownload.execute();
+        textView.setText("불러오는 중...");
     }
 
     public void onClickUpload(View v) {
@@ -164,71 +167,55 @@ public class MainActivity extends AppCompatActivity {
                 .build());
     }
 
-    private class CloadImage extends AsyncTask<String, Integer, List<Bitmap>> {
+    private class LoadItemsTask extends AsyncTask<Void, Void, List<UnattendedItem>> {
+        private final List<Bitmap> thumbnails = new ArrayList<>();
+        private boolean unauthorized;
+        private String error;
+
         @Override
-        protected List<Bitmap> doInBackground(String... urls) {
-            List<Bitmap> bitmapList = new ArrayList<>();
-            List<Integer> loadedIds = new ArrayList<>();
-
+        protected List<UnattendedItem> doInBackground(Void... ignored) {
             try {
-                String apiUrl = urls[0];
-                URL urlAPI = new URL(apiUrl);
-                HttpURLConnection conn = (HttpURLConnection) urlAPI.openConnection();
-                conn.setRequestProperty("Authorization", "Token " + token);
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(3000);
-                conn.setReadTimeout(3000);
-
-                int responseCode = conn.getResponseCode();
-                if (responseCode == HttpURLConnection.HTTP_OK) {
-                    InputStream is = conn.getInputStream();
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-                    StringBuilder result = new StringBuilder();
-                    String line;
-                    while((line = reader.readLine()) != null) {
-                        result.append(line);
-                    }
-                    is.close();
-
-                    String strJson = result.toString();
-                    JSONObject obj = new JSONObject(strJson);
-                    JSONArray results = obj.getJSONArray("results");
-
-                    for (int i = 0; i < results.length(); i++) {
-                        post_json = (JSONObject) results.get(i);
-                        imageUrl = post_json.getString("image");
-
-                        if (!imageUrl.equals("")) {
-                            URL myImageUrl = new URL(imageUrl);
-                            conn = (HttpURLConnection) myImageUrl.openConnection();
-                            InputStream imgStream = conn.getInputStream();
-
-                            Bitmap imageBitmap = BitmapFactory.decodeStream(imgStream);
-                            bitmapList.add(imageBitmap);
-                            loadedIds.add(post_json.getInt("id"));
-                            imgStream.close();
-                        }
-                    }
+                List<UnattendedItem> items = UnattendedItem.fromPage(
+                        ApiClient.request("GET", "/api_root/UnattendedItem/", token, null));
+                for (UnattendedItem item : items) {
+                    thumbnails.add(loadThumbnail(item));
                 }
-            } catch (IOException | JSONException e) {
-                e.printStackTrace();
+                return items;
+            } catch (ApiClient.ApiException e) {
+                unauthorized = e.status == 401;
+                error = e.getMessage();
+            } catch (Exception e) {
+                error = e.getMessage();
             }
+            return null;
+        }
 
-            postIds = loadedIds;
-            return bitmapList;
+        private Bitmap loadThumbnail(UnattendedItem item) {
+            if (item.imageUrl == null) return null;
+            try {
+                return ApiClient.downloadBitmap(item.imageUrl);
+            } catch (IOException e) {
+                return null;
+            }
         }
 
         @Override
-        protected void onPostExecute(List<Bitmap> bitmaps) {
-            recyclerView.setAdapter(new ImageAdapter(bitmaps, position -> {
-                // 사진 선택하면 상세 페이지로 이동
-                android.content.Intent intent = new android.content.Intent(MainActivity.this, PostDetailActivity.class);
-                intent.putExtra("post_id", postIds.get(position));
-                intent.putExtra("site_url", site_url);
-                intent.putExtra("token", token);
+        protected void onPostExecute(List<UnattendedItem> items) {
+            if (isFinishing() || isDestroyed()) return;
+            if (unauthorized) {
+                LoginActivity.restart(MainActivity.this);
+                return;
+            }
+            if (items == null) {
+                textView.setText("불러오기 실패: " + error);
+                return;
+            }
+            recyclerView.setAdapter(new UnattendedItemAdapter(items, thumbnails, item -> {
+                Intent intent = new Intent(MainActivity.this, ItemDetailActivity.class);
+                intent.putExtra(ItemDetailActivity.EXTRA_ITEM_ID, item.id);
                 startActivity(intent);
             }));
-            textView.setText("이미지 로드 완료!");
+            textView.setText("방치 물품 " + items.size() + "건");
         }
     }
 
