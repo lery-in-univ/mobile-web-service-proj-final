@@ -1,11 +1,14 @@
 package com.lery.common01;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.AsyncTask;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
@@ -20,6 +23,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
@@ -46,9 +50,13 @@ public class MainActivity extends AppCompatActivity {
 
     RecyclerView recyclerView;
     String selectedStatus = "";
+    NewItemPoller poller;
 
     LoadItemsTask taskDownload;
     CuploadImage taskUpload;
+
+    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {});
 
     private final ActivityResultLauncher<PickVisualMediaRequest> imagePicker = registerForActivityResult(
             new ActivityResultContracts.PickVisualMedia(),
@@ -87,6 +95,24 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
+
+        poller = new NewItemPoller(this, new NewItemPoller.Listener() {
+            @Override
+            public void onNewItems() {
+                if (!isFinishing() && !isDestroyed()) onClickDownload(null);
+            }
+
+            @Override
+            public void onUnauthorized() {
+                if (!isFinishing() && !isDestroyed()) LoginActivity.restart(MainActivity.this);
+            }
+        });
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
     }
 
     @Override
@@ -94,6 +120,13 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         if (token == null) return;
         onClickDownload(null);
+        poller.start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (poller != null) poller.stop();
     }
 
     public void onClickLogout(View v) {
