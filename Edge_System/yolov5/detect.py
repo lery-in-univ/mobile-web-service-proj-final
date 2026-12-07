@@ -33,6 +33,7 @@ import csv
 import os
 import platform
 import sys
+import time
 from glob import glob, has_magic
 from pathlib import Path
 
@@ -98,6 +99,9 @@ def run(
     half=False,  # use FP16 half-precision inference
     dnn=False,  # use OpenCV DNN for ONNX inference
     vid_stride=1,  # video frame-rate stride
+    unattended_sec=1800,  # seconds without any person before an item is reported as unattended
+    item_grace_sec=3,  # seconds an item may go undetected before it is treated as removed
+    send_retry_sec=10,  # seconds to wait before retrying a failed report
 ):
     """Runs YOLOv5 detection inference on various sources like images, videos, directories, streams, etc.
 
@@ -133,6 +137,9 @@ def run(
         half (bool): If True, use FP16 half-precision inference. Default is False.
         dnn (bool): If True, use OpenCV DNN backend for ONNX inference. Default is False.
         vid_stride (int): Stride for processing video frames, to skip frames between processing. Default is 1.
+        unattended_sec (float): Seconds without any person before an item is reported as unattended. Default is 1800.
+        item_grace_sec (float): Seconds an item may go undetected before it is treated as removed. Default is 3.
+        send_retry_sec (float): Seconds to wait before retrying a failed report. Default is 10.
 
     Returns:
         None
@@ -199,7 +206,7 @@ def run(
                 writer.writeheader()
             writer.writerow(data)
 
-    cd = ChangeDetection(names)
+    cd = ChangeDetection(unattended_sec, item_grace_sec, send_retry_sec)
 
     # Run inference
     model.warmup(imgsz=(1 if pt or model.triton else bs, 3, *imgsz))  # warmup
@@ -246,7 +253,7 @@ def run(
             gn = torch.tensor(im0.shape)[[1, 0, 1, 0]]  # normalization gain whwh
             imc = im0.copy() if save_crop else im0  # for save_crop
             annotator = Annotator(im0, line_width=line_thickness, example=str(names))
-            detected = [0 for i in range(len(names))]
+            detections = []
 
             if len(det):
 
@@ -260,7 +267,7 @@ def run(
 
                 # Write results
                 for *xyxy, conf, cls in reversed(det):
-                    detected[int(cls)] = 1
+                    detections.append((names[int(cls)], [float(v) for v in xyxy]))
 
                     c = int(cls)  # integer class
                     label = names[c]
@@ -288,7 +295,10 @@ def run(
                     if save_crop:
                         save_one_box(xyxy, imc, file=save_dir / "crops" / names[c] / f"{p.stem}.jpg", BGR=True)
 
-            cd.add(names, detected, save_dir, im0)
+            fps = vid_cap.get(cv2.CAP_PROP_FPS) if vid_cap else 0
+            # 녹화 영상은 처리 속도가 실시간과 달라서, 영상 안의 시각으로 방치 시간을 잰다
+            now = frame * vid_stride / fps if fps else time.monotonic()
+            cd.add(detections, now, save_dir, im0s[i] if webcam else im0s)
 
             # Stream results
             im0 = annotator.result()
@@ -412,6 +422,9 @@ def parse_opt():
     parser.add_argument("--half", action="store_true", help="use FP16 half-precision inference")
     parser.add_argument("--dnn", action="store_true", help="use OpenCV DNN for ONNX inference")
     parser.add_argument("--vid-stride", type=int, default=1, help="video frame-rate stride")
+    parser.add_argument("--unattended-sec", type=float, default=1800, help="seconds without any person before reporting")
+    parser.add_argument("--item-grace-sec", type=float, default=3, help="seconds an item may go undetected")
+    parser.add_argument("--send-retry-sec", type=float, default=10, help="seconds before retrying a failed report")
     opt = parser.parse_args()
     opt.imgsz *= 2 if len(opt.imgsz) == 1 else 1  # expand
     print_args(vars(opt))

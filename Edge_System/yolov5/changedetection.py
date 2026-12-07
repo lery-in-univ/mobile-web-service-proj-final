@@ -1,84 +1,92 @@
 import os
-import cv2
 import pathlib
-import requests
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
+
+import cv2
+import requests
+
+from unattended import UnattendedJudge
+
 
 class ChangeDetection:
-  result_prev = []
-  token = ''
-  title = ''
-  text = ''
+  INTEREST_REFRESH_SEC = 10
 
-  def __init__(self, names):
+  def __init__(self, unattended_sec, item_grace_sec, send_retry_sec):
     self.HOST = os.environ['BLOG_HOST']
-    self.result_prev = [0 for i in range(len(names))]
+    self.location = os.environ['EDGE_LOCATION']
+    self.judge = UnattendedJudge(unattended_sec, item_grace_sec, send_retry_sec)
+    self.clock_origin = None
 
     res = requests.post(self.HOST + '/api-token-auth/', {
       'username': os.environ['BLOG_USERNAME'],
       'password': os.environ['BLOG_PASSWORD']
-    })
+    }, timeout=10)
     res.raise_for_status()
     self.token = res.json()['token']
 
-    self.interest_labels = []
+    self.interest_labels = set()
     self.refresh_interests()
 
   def refresh_interests(self):
     self.last_interest_fetch = time.monotonic()
 
     headers = {'Authorization': 'Token ' + self.token}
-    res = requests.get(self.HOST + '/api_root/InterestSettings/', headers=headers)
-    res.raise_for_status()
+    try:
+      res = requests.get(self.HOST + '/api_root/InterestSettings/', headers=headers, timeout=10)
+      res.raise_for_status()
+    except requests.RequestException as e:
+      print(f'감시 대상 조회 실패, 이전 목록 유지: {e}')
+      return
 
-    self.interest_labels = res.json()['labels']
+    self.interest_labels = set(res.json()['labels'])
     print(self.interest_labels)
 
-  def add(self, names, detected_current, save_dir, image):
-    if time.monotonic() - self.last_interest_fetch > 10:
+  def add(self, detections, now, save_dir, frame):
+    if time.monotonic() - self.last_interest_fetch > self.INTEREST_REFRESH_SEC:
       self.refresh_interests()
 
-    self.title = ''
-    self.text = ''
-    change_flag = 0
-    i = 0
+    if self.clock_origin is None:
+      self.clock_origin = (now, datetime.now().astimezone())
 
-    while i < len(self.result_prev):
-      if self.result_prev[i] == 0 and detected_current[i] == 1:
-        if names[i] in self.interest_labels:
-          change_flag = 1
-          self.title = names[i]
-          self.text += names[i] + ', '
-      i += 1
+    labels = {label for label, _ in detections}
+    for item in self.judge.update(labels, self.interest_labels, now):
+      boxes = [xyxy for label, xyxy in detections if label == item.label]
+      if not boxes:
+        continue
 
-    self.result_prev = detected_current[:]
+      item.last_send_try = now
+      item.reported = self.send(item, now, boxes, save_dir, frame)
 
-    if change_flag == 1:
-      self.send(save_dir, image)
+  def to_datetime(self, moment):
+    origin_now, origin_datetime = self.clock_origin
+    return origin_datetime + timedelta(seconds=moment - origin_now)
 
-  def send(self, save_dir, image):
-    now = datetime.now()
-    now.isoformat()
+  def send(self, item, now, boxes, save_dir, frame):
+    image = frame.copy()
+    for x1, y1, x2, y2 in boxes:
+      cv2.rectangle(image, (int(x1), int(y1)), (int(x2), int(y2)), (0, 0, 255), 3)
 
-    today = datetime.now()
-    save_path = os.getcwd() / save_dir / 'detected' / str(today.year) / str(today.month) / str(today.day)
-    pathlib.Path(save_path).mkdir(parents=True, exist_ok=True)
-
-    full_path = save_path / '{0}-{1}-{2}-{3}.jpg'.format(today.hour, today.minute, today.second, today.microsecond)
-
-    dst = cv2.resize(image, dsize=(320, 240), interpolation=cv2.INTER_AREA)
-    cv2.imwrite(full_path, dst)
+    save_path = pathlib.Path(save_dir) / 'unattended'
+    save_path.mkdir(parents=True, exist_ok=True)
+    full_path = save_path / '{0:%Y%m%d-%H%M%S}-{1}.jpg'.format(datetime.now(), item.label.replace(' ', '_'))
+    cv2.imwrite(str(full_path), image)
 
     headers = {'Authorization': 'Token ' + self.token, 'Accept': 'application/json'}
-
     data = {
-      'author': 1,
-      'title': self.title,
-      'text': self.text,
-      'created_date': now,
-      'published_date': now
+      'item_label': item.label,
+      'location': self.location,
+      'first_seen_at': self.to_datetime(item.first_seen).isoformat(),
+      'unattended_seconds': int(self.judge.unattended_seconds(item, now)),
     }
-    file = {'image': open(full_path, 'rb')}
-    res = requests.post(self.HOST + '/api_root/Post/', data=data, files=file, headers=headers)
-    print(res.content)
+
+    try:
+      with open(full_path, 'rb') as image_file:
+        res = requests.post(self.HOST + '/api_root/UnattendedItem/', data=data,
+                            files={'image': image_file}, headers=headers, timeout=10)
+    except requests.RequestException as e:
+      print(f'방치 이벤트 게시 실패, 다시 시도 예정: {e}')
+      return False
+
+    print(res.status_code, res.text)
+    return res.ok
