@@ -8,7 +8,10 @@ import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.Spinner;
 import androidx.appcompat.app.AlertDialog;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -34,11 +37,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
+    private static final String[] FILTER_LABELS = {"전체", "미확인", "확인", "회수 완료", "오탐"};
+    private static final String[] FILTER_STATUSES = {"", "PENDING", "CONFIRMED", "RECOVERED", "FALSE_POSITIVE"};
+
     TextView textView;
     String site_url = BuildConfig.SERVER_URL;
     String token;
 
     RecyclerView recyclerView;
+    String selectedStatus = "";
 
     LoadItemsTask taskDownload;
     CuploadImage taskUpload;
@@ -65,6 +72,21 @@ public class MainActivity extends AppCompatActivity {
 
         textView = findViewById(R.id.textView);
         recyclerView = findViewById(R.id.recyclerView);
+
+        Spinner statusFilter = findViewById(R.id.statusFilter);
+        statusFilter.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, FILTER_LABELS));
+        statusFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (!FILTER_STATUSES[position].equals(selectedStatus)) {
+                    selectedStatus = FILTER_STATUSES[position];
+                    onClickDownload(null);
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
     }
 
     @Override
@@ -152,7 +174,7 @@ public class MainActivity extends AppCompatActivity {
             taskDownload.cancel(true);
         }
 
-        taskDownload = new LoadItemsTask();
+        taskDownload = new LoadItemsTask(selectedStatus);
         taskDownload.execute();
         textView.setText("불러오는 중...");
     }
@@ -168,15 +190,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class LoadItemsTask extends AsyncTask<Void, Void, List<UnattendedItem>> {
+        private final String status;
         private final List<Bitmap> thumbnails = new ArrayList<>();
         private boolean unauthorized;
         private String error;
 
+        LoadItemsTask(String status) {
+            this.status = status;
+        }
+
         @Override
         protected List<UnattendedItem> doInBackground(Void... ignored) {
+            String path = "/api_root/UnattendedItem/" + (status.isEmpty() ? "" : "?status=" + status);
             try {
-                List<UnattendedItem> items = UnattendedItem.fromPage(
-                        ApiClient.request("GET", "/api_root/UnattendedItem/", token, null));
+                List<UnattendedItem> items = UnattendedItem.fromPage(ApiClient.request("GET", path, token, null));
                 for (UnattendedItem item : items) {
                     thumbnails.add(loadThumbnail(item));
                 }
