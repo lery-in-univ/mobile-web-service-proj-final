@@ -1,2 +1,4 @@
 .DS_Store
+
 *.pptx
+!FinalTerm 보고서.pptx
